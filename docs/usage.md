@@ -10,6 +10,14 @@ dirproof snapshot ./my-project --out ./baseline.json
 
 The SHA-256 manifest contains *relative* paths and does not record absolute paths, timestamps, ownership, or file content. Keep your baseline outside the folder being scanned when possible.
 
+Paths use `/` between components and preserve the spelling reported by the
+filesystem. Two Unicode spellings of the same visible name (for example,
+`é` and `e` plus a combining accent) may name separate files on one volume
+and the same file on another. dirproof compares paths exactly, so copying
+between volumes can show a removal and an addition if the spelling changes.
+Avoid names reserved on the destination platform and literal backslashes,
+which are not valid in manifest paths.
+
 ## 2. Verify folder changes
 
 \`\`\`sh
