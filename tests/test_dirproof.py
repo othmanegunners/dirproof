@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -160,7 +161,40 @@ class DirproofTests(unittest.TestCase):
 
     def test_filename_unicode_and_spaces(self):
         (self.root / 'résumé file.txt').write_text('été', encoding='utf-8')
-        self.assertEqual(snapshot(self.root)['files'][0]['path'], 'résumé file.txt')
+        # Some filesystems return a decomposed spelling when listing a directory.
+        listed = next(self.root.iterdir()).name
+        self.assertEqual(unicodedata.normalize('NFC', listed), 'résumé file.txt')
+        self.assertEqual(snapshot(self.root)['files'][0]['path'], listed)
+
+    def test_nested_unicode_path_round_trip(self):
+        root = self.root / 'project files'
+        folder = root / '資料 2026' / 'two words'
+        folder.mkdir(parents=True)
+        target = folder / 'report № 1.txt'
+        target.write_text('before', encoding='utf-8')
+        manifest_file = self.root / 'baseline.json'
+
+        self.assertEqual(main(['snapshot', str(root), '--out', str(manifest_file)]), 0)
+        baseline = read_manifest(manifest_file)
+        relative = '資料 2026/two words/report № 1.txt'
+        self.assertEqual([entry['path'] for entry in baseline['files']], [relative])
+        self.assertEqual(snapshot(root), baseline)
+
+        target.write_text('after', encoding='utf-8')
+        self.assertEqual(compare(baseline, snapshot(root)),
+                         {'added': [], 'removed': [], 'changed': [relative]})
+
+    def test_unicode_spellings_in_a_directory(self):
+        composed = self.root / 'café.txt'
+        decomposed = self.root / 'cafe\u0301.txt'
+        composed.write_text('first', encoding='utf-8')
+        # Do not overwrite the first file on normalization-insensitive volumes.
+        if not decomposed.exists():
+            decomposed.write_text('second', encoding='utf-8')
+
+        listed = sorted(path.name for path in self.root.iterdir())
+        manifest = validate(snapshot(self.root))
+        self.assertEqual([entry['path'] for entry in manifest['files']], listed)
 
     def test_empty_file_checksum(self):
         (self.root / 'empty').touch()
